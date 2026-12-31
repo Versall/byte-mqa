@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,17 +22,23 @@ from keuangan_ml.data.cord_mapper import load_cord_directory
 
 
 def download_cord_json(output_dir: str | Path = "data_cache/cord") -> int:
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Keep HuggingFace Hub & Datasets cache on the project drive (never fill C:\Users\...\.cache!)
+    hf_cache_dir = out_dir.parent / "hf_cache"
+    hf_cache_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("HF_HOME", str(hf_cache_dir))
+    os.environ.setdefault("HF_DATASETS_CACHE", str(hf_cache_dir / "datasets"))
+
     try:
         from datasets import load_dataset
     except ImportError as exc:
         raise RuntimeError(
-            "Package `datasets` belum terpasang. Jalankan `uv sync --extra cu138 --extra dev` terlebih dahulu."
+            "Package `datasets` belum terpasang di ml/.venv."
         ) from exc
 
-    out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    print("[CORD] Downloading `naver-clova-ix/cord-v2` annotations from HuggingFace Hub...")
+    print(f"[CORD] Downloading `naver-clova-ix/cord-v2` (HF cache: {os.environ['HF_HOME']})...")
     ds_dict = load_dataset("naver-clova-ix/cord-v2")
     written = 0
 

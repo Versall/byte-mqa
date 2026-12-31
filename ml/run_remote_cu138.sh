@@ -4,6 +4,7 @@ set -euo pipefail
 # Turn-key Remote PC (Linux/WSL) runner:
 # Creates an ISOLATED `ml/.venv` via `uv` and borrows `torch` (cu138) READ-ONLY
 # from another project's `.venv` via `_external_cu138.pth` — zero pollution to that project!
+# Keeps ALL temp dirs, pytest basetemp, and HuggingFace CORD caches strictly inside `ml/data_cache/`.
 #
 # First run:
 #   ./run_remote_cu138.sh --source-venv /path/to/other-project/.venv
@@ -12,6 +13,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+
+DATA_CACHE="$SCRIPT_DIR/data_cache"
+TMP_DIR="$DATA_CACHE/tmp"
+HF_CACHE="$DATA_CACHE/hf_cache"
+PYTEST_TMP="$DATA_CACHE/pytest_tmp"
+mkdir -p "$TMP_DIR" "$HF_CACHE"
+export TMPDIR="$TMP_DIR"
+export TEMP="$TMP_DIR"
+export TMP="$TMP_DIR"
+export HF_HOME="$HF_CACHE"
+export HF_DATASETS_CACHE="$HF_CACHE/datasets"
 
 SOURCE_VENV="${CU138_SOURCE_VENV:-}"
 while [[ $# -gt 0 ]]; do
@@ -49,9 +61,10 @@ fi
 
 echo "=== [2/4] Verifying GPU & running automated tests inside isolated ml/.venv ==="
 "$LOCAL_PYTHON" -c "import torch; print('PyTorch:', torch.__version__, '| CUDA:', torch.version.cuda, '| GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU', '| bf16:', torch.cuda.is_bf16_supported() if torch.cuda.is_available() else False)"
-"$LOCAL_PYTHON" -m pytest tests -v
+"$LOCAL_PYTHON" -m pytest tests -v --basetemp="$PYTEST_TMP"
+rm -rf "$PYTEST_TMP"
 
-echo "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations ==="
+echo "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations (cache: $HF_CACHE) ==="
 "$LOCAL_PYTHON" download_cord.py --output-dir data_cache/cord
 
 echo "=== [4/4] Launching full Byte-MQA training (with --resume & Android asset deploy) ==="

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import time
@@ -74,6 +75,13 @@ def _unwrap_model(model: torch.nn.Module) -> KeuanganByteMQAEncoder:
 def _append_jsonl(path: Path, payload: Dict[str, Any]) -> None:
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+
+def _atomic_torch_save(payload: Dict[str, Any], target_path: Path) -> None:
+    """Write checkpoint atomically (tmp -> os.replace) so interrupted writes never corrupt checkpoints."""
+    tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
+    torch.save(payload, tmp_path)
+    os.replace(tmp_path, target_path)
 
 
 def main() -> None:
@@ -189,7 +197,7 @@ def main() -> None:
         )
 
     def save_latest_checkpoint(next_pre_ep: int, next_ft_ep: int) -> None:
-        torch.save(
+        _atomic_torch_save(
             {
                 "config": cfg.__dict__,
                 "model_state_dict": _unwrap_model(model).state_dict(),
@@ -244,7 +252,10 @@ def main() -> None:
 
             if score >= best_score:
                 best_score = score
-                torch.save({"config": cfg.__dict__, "state_dict": _unwrap_model(model).state_dict()}, best_ckpt_path)
+                _atomic_torch_save(
+                    {"config": cfg.__dict__, "state_dict": _unwrap_model(model).state_dict()},
+                    best_ckpt_path,
+                )
 
             save_latest_checkpoint(next_pre_ep=args.pretrain_epochs + 1, next_ft_ep=ep + 1)
             print(
@@ -264,7 +275,7 @@ def main() -> None:
         final_model.load_state_dict(best_ckpt["state_dict"])
         print(f"[5/5] Loaded best checkpoint ({best_ckpt_path}) for final eval & ONNX INT8 export...", flush=True)
     else:
-        torch.save({"config": cfg.__dict__, "state_dict": final_model.state_dict()}, best_ckpt_path)
+        _atomic_torch_save({"config": cfg.__dict__, "state_dict": final_model.state_dict()}, best_ckpt_path)
 
     eval_report = evaluate_records(final_model, list(val_recs) + list(ood_recs), device=device)
     onnx_report = export_and_quantize_onnx(final_model, output_dir=out_dir, max_int8_mb=14.0)

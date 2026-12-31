@@ -1,6 +1,7 @@
 ﻿# Turn-key Remote PC (Windows) runner:
 # Creates an ISOLATED `ml\.venv` via `uv` and borrows `torch` (cu138) READ-ONLY
 # from another project's `.venv` via `_external_cu138.pth` — zero pollution to that project!
+# Keeps ALL temp dirs, pytest basetemp, and HuggingFace CORD caches strictly on this drive (never fills C:\)!
 #
 # First run:
 #   .\run_remote_cu138.ps1 -SourceVenv E:\Robby\Diffusion-Model\.venv
@@ -14,6 +15,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+
+# Keep ALL temporary files, ONNX scratch files, and HuggingFace caches on the project drive (e.g. E:\)
+$DataCache = Join-Path $PSScriptRoot "data_cache"
+$TmpDir = Join-Path $DataCache "tmp"
+$HfCache = Join-Path $DataCache "hf_cache"
+$PytestTmp = Join-Path $DataCache "pytest_tmp"
+New-Item -ItemType Directory -Force -Path $TmpDir, $HfCache | Out-Null
+$env:TEMP = $TmpDir
+$env:TMP = $TmpDir
+$env:TMPDIR = $TmpDir
+$env:HF_HOME = $HfCache
+$env:HF_DATASETS_CACHE = Join-Path $HfCache "datasets"
 
 function Invoke-Checked {
     param([scriptblock]$Cmd, [string]$StepName)
@@ -48,15 +61,16 @@ Jalankan sekali dengan menunjuk venv cu138 milik project lain (100% read-only):
     exit 1
 }
 
-Write-Host "=== [2/4] Verifying GPU & running automated tests inside isolated ml\.venv ==="
+Write-Host "=== [2/4] Verifying GPU & running automated tests inside isolated ml\.venv (temp on project drive) ==="
 Invoke-Checked -StepName "gpu_check" -Cmd {
     & $LocalPython -c "import torch; print('PyTorch:', torch.__version__, '| CUDA:', torch.version.cuda, '| GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU', '| bf16:', torch.cuda.is_bf16_supported() if torch.cuda.is_available() else False)"
 }
 Invoke-Checked -StepName "pytest" -Cmd {
-    & $LocalPython -m pytest tests -v
+    & $LocalPython -m pytest tests -v --basetemp="$PytestTmp"
 }
+Remove-Item -Path $PytestTmp -Recurse -Force -ErrorAction SilentlyContinue
 
-Write-Host "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations ==="
+Write-Host "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations (cache: $HfCache) ==="
 Invoke-Checked -StepName "download_cord" -Cmd {
     & $LocalPython download_cord.py --output-dir data_cache/cord
 }
