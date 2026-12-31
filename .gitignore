@@ -1,0 +1,31 @@
+# Python & uv environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Heavy ML training checkpoints, intermediate ONNX exports, logs, & dataset caches
+ml/artifacts/
+ml/data_cache/
+
+# Android Studio & Gradle build outputs / local signing secrets
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
+
+# NOTE: android-app/app/src/main/assets/label_metadata.json and
+# android-app/app/src/main/assets/keuangan_byte_mqa_int8.onnx (~13.2 MB)
+# are intentionally NOT ignored so the trained INT8 model can be synced via GitHub.

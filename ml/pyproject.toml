@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "keuangan-ml"
+version = "0.1.0"
+description = "Byte-Level 8-Layer Bidirectional Block-Compressed Full-MQA Encoder (<14 MB ONNX INT8) for Keuangan Pasangan"
+readme = "../README.md"
+requires-python = ">=3.11"
+# NOTE: `torch` is intentionally kept OUT of base `dependencies` so that on a Remote PC
+# with a pre-existing `cu138` venv, running `uv pip install -e ".[dev]"` installs only
+# companion packages without touching or uninstalling your existing PyTorch cu138 build!
+# Never run bare `uv sync` on an existing cu138 venv (use `uv pip install -e ".[dev]"` +
+# `python` or `uv run --active --no-sync ...`).
+dependencies = [
+    "numpy>=1.26",
+    "onnx>=1.16",
+    "onnxruntime>=1.19",
+    "datasets>=2.19",
+    "huggingface-hub>=0.23",
+]
+
+[project.optional-dependencies]
+cpu = [
+    "torch>=2.4",
+]
+cu138 = [
+    "torch>=2.4",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["keuangan_ml*"]
+
+[tool.uv]
+conflicts = [
+    [
+        { extra = "cpu" },
+        { extra = "cu138" },
+    ],
+]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu138", extra = "cu138" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# Remote PC NVIDIA CUDA 13.8 index.
+# Tip: If your PyTorch cu138 wheel is hosted on nightly, override at sync time with:
+#   uv sync --extra cu138 --extra dev --index pytorch-cu138=https://download.pytorch.org/whl/nightly/cu138
+[[tool.uv.index]]
+name = "pytorch-cu138"
+url = "https://download.pytorch.org/whl/cu138"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

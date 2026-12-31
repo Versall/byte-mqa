@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0.0",
+  "vocab": {
+    "vocab_size": 264,
+    "pad_id": 0,
+    "cls_id": 1,
+    "sep_id": 2,
+    "line_id": 3,
+    "mask_id": 4,
+    "byte_offset": 8,
+    "max_bytes": 2048,
+    "pad_multiple": 16
+  },
+  "bio_labels": [
+    "O",
+    "B-MERCHANT",
+    "I-MERCHANT",
+    "B-DATE",
+    "I-DATE",
+    "B-TIME",
+    "I-TIME",
+    "B-ITEM_NAME",
+    "I-ITEM_NAME",
+    "B-ITEM_QTY",
+    "I-ITEM_QTY",
+    "B-ITEM_UNIT_PRICE",
+    "I-ITEM_UNIT_PRICE",
+    "B-ITEM_TOTAL_PRICE",
+    "I-ITEM_TOTAL_PRICE",
+    "B-SUBTOTAL",
+    "I-SUBTOTAL",
+    "B-DISCOUNT",
+    "I-DISCOUNT",
+    "B-TAX_ADMIN",
+    "I-TAX_ADMIN",
+    "B-TOTAL",
+    "I-TOTAL",
+    "B-PAYMENT_METHOD",
+    "I-PAYMENT_METHOD"
+  ],
+  "doc_types": [
+    "PHYSICAL_RECEIPT",
+    "DIGITAL_SCREENSHOT",
+    "USER_TEXT"
+  ],
+  "cashflow_types": [
+    "EXPENSE",
+    "INCOME",
+    "TRANSFER_TOPUP"
+  ],
+  "couple_categories": [
+    "MAKAN_JAJAN",
+    "BELANJA_DAPUR",
+    "RUMAH_TAGIHAN",
+    "TRANSPORTASI",
+    "KESEHATAN_PERAWATAN",
+    "HIBURAN_KENCAN",
+    "BELANJA_PRIBADI",
+    "KELUARGA_SOSIAL",
+    "BIAYA_ADMIN",
+    "PEMASUKAN_GAJI",
+    "PEMASUKAN_LAIN",
+    "TRANSFER_INTERNAL"
+  ]
+}
