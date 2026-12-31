@@ -28,6 +28,7 @@ def test_pyproject_toml_uv_cu138_configuration() -> None:
     # Ensure torch is NOT in base dependencies so `uv pip install -e ".[dev]"` preserves pre-installed cu138 torch
     base_deps = [d.lower() for d in data["project"]["dependencies"]]
     assert not any(d.startswith("torch") for d in base_deps)
+    assert any(d.startswith("onnxscript") for d in base_deps)
 
     indexes = {idx["name"]: idx["url"] for idx in data["tool"]["uv"]["index"]}
     assert indexes["pytorch-cu138"] == "https://download.pytorch.org/whl/cu138"

@@ -1,10 +1,14 @@
-"""ONNX Opset 17 Exporter, INT8 Dynamic Quantizer (< 14 MB), Parity Checker, & CPU Benchmark."""
+"""ONNX Opset 17 Exporter, INT8 Dynamic Quantizer (< 14 MB), Parity Checker, & CPU Benchmark.
+
+Compatible with both PyTorch 2.4 (TorchScript exporter) and PyTorch 2.6+/2.15 (onnxscript/dynamo exporter).
+"""
 
 from __future__ import annotations
 
+import inspect
 import time
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict
 
 import numpy as np
 import onnx
@@ -14,6 +18,89 @@ import torch
 
 from keuangan_ml.model.byte_mqa_encoder import KeuanganByteMQAEncoder
 from keuangan_ml.schema import export_label_metadata
+
+
+def _export_fp32_onnx(
+    model_cpu: KeuanganByteMQAEncoder,
+    dummy_byte_ids: torch.Tensor,
+    dummy_coords: torch.Tensor,
+    dummy_mask: torch.Tensor,
+    fp32_path: Path,
+    opset_version: int = 17,
+) -> None:
+    """Export single-file FP32 ONNX safely across PyTorch 2.4 and PyTorch 2.6+/2.15."""
+    sig = inspect.signature(torch.onnx.export)
+    has_dynamo = "dynamo" in sig.parameters
+
+    common_kwargs: Dict[str, Any] = {
+        "export_params": True,
+        "opset_version": opset_version,
+        "do_constant_folding": True,
+        "input_names": ["byte_ids", "coords", "attention_mask"],
+        "output_names": ["bio_logits", "doc_logits", "cashflow_logits", "category_logits"],
+        "dynamic_axes": {
+            "byte_ids": {0: "batch_size", 1: "seq_len"},
+            "coords": {0: "batch_size", 1: "seq_len"},
+            "attention_mask": {0: "batch_size", 1: "seq_len"},
+            "bio_logits": {0: "batch_size", 1: "seq_len"},
+            "doc_logits": {0: "batch_size"},
+            "cashflow_logits": {0: "batch_size"},
+            "category_logits": {0: "batch_size"},
+        },
+    }
+
+    # Prefer TorchScript Opset 17 exporter (single-file, battle-tested MatMulInteger INT8 parity)
+    try:
+        if has_dynamo:
+            torch.onnx.export(
+                model_cpu,
+                (dummy_byte_ids, dummy_coords, dummy_mask),
+                str(fp32_path),
+                dynamo=False,
+                **common_kwargs,
+            )
+        else:
+            torch.onnx.export(
+                model_cpu,
+                (dummy_byte_ids, dummy_coords, dummy_mask),
+                str(fp32_path),
+                **common_kwargs,
+            )
+    except Exception:
+        if not has_dynamo:
+            raise
+        # Fallback to PyTorch 2.6+/2.15 dynamo exporter with algebraic multiple-of-16 dynamic Dim
+        batch_dim = torch.export.Dim("batch_size", min=1, max=32)
+        seq_blocks = torch.export.Dim("seq_blocks", min=1, max=128)
+        seq_dim = 16 * seq_blocks
+        dyn_kwargs: Dict[str, Any] = {
+            "dynamo": True,
+            "opset_version": max(opset_version, 18),
+            "input_names": ["byte_ids", "coords", "attention_mask"],
+            "output_names": ["bio_logits", "doc_logits", "cashflow_logits", "category_logits"],
+            "dynamic_shapes": (
+                {0: batch_dim, 1: seq_dim},
+                {0: batch_dim, 1: seq_dim},
+                {0: batch_dim, 1: seq_dim},
+            ),
+        }
+        if "external_data" in sig.parameters:
+            dyn_kwargs["external_data"] = False
+        torch.onnx.export(
+            model_cpu,
+            (dummy_byte_ids, dummy_coords, dummy_mask),
+            str(fp32_path),
+            **dyn_kwargs,
+        )
+
+    # Guarantee single self-contained .onnx file (merge any .onnx.data sidecar if produced)
+    data_sidecar = Path(f"{fp32_path}.data")
+    onnx_model = onnx.load(str(fp32_path), load_external_data=True)
+    if data_sidecar.exists():
+        onnx.save_model(onnx_model, str(fp32_path), save_as_external_data=False)
+        data_sidecar.unlink(missing_ok=True)
+        onnx_model = onnx.load(str(fp32_path))
+    onnx.checker.check_model(onnx_model)
 
 
 def export_and_quantize_onnx(
@@ -39,28 +126,14 @@ def export_and_quantize_onnx(
     with torch.no_grad():
         torch_outputs = [t.numpy() for t in model_cpu(dummy_byte_ids, dummy_coords, dummy_mask)]
 
-    torch.onnx.export(
-        model_cpu,
-        (dummy_byte_ids, dummy_coords, dummy_mask),
-        str(fp32_path),
-        export_params=True,
+    _export_fp32_onnx(
+        model_cpu=model_cpu,
+        dummy_byte_ids=dummy_byte_ids,
+        dummy_coords=dummy_coords,
+        dummy_mask=dummy_mask,
+        fp32_path=fp32_path,
         opset_version=opset_version,
-        do_constant_folding=True,
-        input_names=["byte_ids", "coords", "attention_mask"],
-        output_names=["bio_logits", "doc_logits", "cashflow_logits", "category_logits"],
-        dynamic_axes={
-            "byte_ids": {0: "batch_size", 1: "seq_len"},
-            "coords": {0: "batch_size", 1: "seq_len"},
-            "attention_mask": {0: "batch_size", 1: "seq_len"},
-            "bio_logits": {0: "batch_size", 1: "seq_len"},
-            "doc_logits": {0: "batch_size"},
-            "cashflow_logits": {0: "batch_size"},
-            "category_logits": {0: "batch_size"},
-        },
     )
-
-    onnx_model = onnx.load(str(fp32_path))
-    onnx.checker.check_model(onnx_model)
 
     # Quantize MatMul weights to 1-byte QInt8 (keeping tiny depthwise convs FP32 -> zero ConvInteger errors!)
     quantize_dynamic(
@@ -99,7 +172,6 @@ def export_and_quantize_onnx(
             "coords": np.random.randint(1, 1000, size=(1, bench_len, 6), dtype=np.int64),
             "attention_mask": np.ones((1, bench_len), dtype=np.int64),
         }
-        # Warmup
         sess.run(None, b_in)
         t0 = time.perf_counter()
         iters = 5
