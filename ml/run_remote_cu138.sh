@@ -30,17 +30,18 @@ done
 
 LOCAL_VENV="$SCRIPT_DIR/.venv"
 LOCAL_PYTHON="$LOCAL_VENV/bin/python"
+HAS_PTH="$(find "$LOCAL_VENV" -name "_external_cu138.pth" 2>/dev/null | head -n 1 || true)"
 
 if [[ -n "$SOURCE_VENV" ]]; then
   echo "=== [1/4] Setting up isolated ml/.venv borrowing cu138 read-only from: $SOURCE_VENV ==="
   python3 setup_isolated_venv.py --source-venv "$SOURCE_VENV" --target-venv "$LOCAL_VENV"
-elif [[ -x "$LOCAL_PYTHON" ]]; then
+elif [[ -x "$LOCAL_PYTHON" && -n "$HAS_PTH" ]]; then
   echo "=== [1/4] Reusing already-linked isolated venv: $LOCAL_VENV ==="
 elif [[ -n "${VIRTUAL_ENV:-}" ]]; then
   echo "=== [1/4] Setting up isolated ml/.venv borrowing cu138 read-only from active venv: $VIRTUAL_ENV ==="
   python3 setup_isolated_venv.py --source-venv "$VIRTUAL_ENV" --target-venv "$LOCAL_VENV"
 else
-  echo "ERROR: ml/.venv belum dibuat dan --source-venv belum diberikan."
+  echo "ERROR: ml/.venv belum terhubung (_external_cu138.pth belum ada) dan --source-venv belum diberikan."
   echo "Jalankan sekali dengan menunjuk venv cu138 milik project lain (100% read-only):"
   echo "  ./run_remote_cu138.sh --source-venv /path/ke/project-lain/.venv"
   exit 1

@@ -95,15 +95,17 @@ def setup_isolated_venv(source_venv: Path, target_venv: Path = ML_DIR / ".venv")
         print(f"[Bridge] Reusing existing isolated venv at '{dst}'.", flush=True)
 
     dst_python = find_venv_python(dst)
+    dst_site = find_site_packages(dst_python)
+    pth_file = write_pth_bridge(dst_site, Path(info["torch_site_packages"]))
+    print(f"[Bridge] Linked read-only cu138 site-packages via: {pth_file}", flush=True)
+
     print(f"[Bridge] Installing Keuangan companion deps ONLY into '{dst}' (source venv untouched)...", flush=True)
     subprocess.run(
         ["uv", "pip", "install", "--python", str(dst_python), "-e", f"{ML_DIR}[dev]"],
         check=True,
     )
-
-    dst_site = find_site_packages(dst_python)
-    pth_file = write_pth_bridge(dst_site, Path(info["torch_site_packages"]))
-    print(f"[Bridge] Linked read-only cu138 site-packages via: {pth_file}", flush=True)
+    # Re-ensure .pth bridge remains intact after uv pip install
+    write_pth_bridge(dst_site, Path(info["torch_site_packages"]))
 
     # Verify isolated venv imports BOTH local Keuangan/onnx AND borrowed torch cu138 cleanly
     verify_code = (

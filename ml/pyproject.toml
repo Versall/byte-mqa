@@ -6,7 +6,6 @@ build-backend = "setuptools.build_meta"
 name = "keuangan-ml"
 version = "0.1.0"
 description = "Byte-Level 8-Layer Bidirectional Block-Compressed Full-MQA Encoder (<14 MB ONNX INT8) for Keuangan Pasangan"
-readme = "../README.md"
 requires-python = ">=3.11"
 # NOTE: `torch` is intentionally kept OUT of base `dependencies` so that on a Remote PC
 # with a pre-existing `cu138` venv, running `uv pip install -e ".[dev]"` installs only

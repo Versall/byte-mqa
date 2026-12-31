@@ -16,6 +16,10 @@ def test_pyproject_toml_uv_cu138_configuration() -> None:
     assert pyproject_path.exists()
     data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
+    # setuptools strictly forbids readme pointing outside pyproject.toml directory (e.g. "../README.md")
+    readme = str(data["project"].get("readme", ""))
+    assert ".." not in readme
+
     extras = data["project"]["optional-dependencies"]
     assert "cpu" in extras
     assert "cu138" in extras
