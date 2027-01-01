@@ -115,6 +115,19 @@ def setup_isolated_venv(source_venv: Path, target_venv: Path = ML_DIR / ".venv")
         "'| torch_path:', torch.__file__)"
     )
     subprocess.run([str(dst_python), "-c", verify_code], check=True)
+    # Record successful read-only venv bridge setup into ml/artifacts/PROCESS_LOG.md
+    log_cmd = [
+        str(dst_python),
+        "-m",
+        "keuangan_ml.process_logger",
+        "--step",
+        "venv_bridge_ready",
+        "--summary",
+        f"Isolated venv '{dst.name}' terhubung read-only ke '{src}' (PyTorch {info['torch_version']}, CUDA {info['cuda_version']})",
+        "--output-dir",
+        str(ML_DIR / "artifacts"),
+    ]
+    subprocess.run(log_cmd, check=False)
     return dst_python
 
 

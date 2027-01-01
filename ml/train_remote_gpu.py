@@ -36,6 +36,7 @@ from keuangan_ml.data.synthetic_generator import (
 )
 from keuangan_ml.export_onnx import export_and_quantize_onnx
 from keuangan_ml.model.byte_mqa_encoder import KeuanganByteMQAConfig, KeuanganByteMQAEncoder
+from keuangan_ml.process_logger import log_process_success
 from keuangan_ml.schema import EncodedByteSample
 from keuangan_ml.training.evaluate import evaluate_records
 from keuangan_ml.training.trainer import (
@@ -146,6 +147,21 @@ def main() -> None:
         pin_memory=(device.type == "cuda"),
         persistent_workers=(effective_workers > 0),
     )
+    log_process_success(
+        step="dataset_prepared",
+        summary=(
+            f"Siap {len(train_encoded)} sampel latih ({args.samples} sintetis + {cord_count}x{args.cord_oversample} CORD), "
+            f"{args.val_samples} val, {args.ood_samples} OOD"
+        ),
+        details={
+            "train_total": len(train_encoded),
+            "synthetic_train": args.samples,
+            "cord_loaded": cord_count,
+            "val_samples": args.val_samples,
+            "ood_samples": args.ood_samples,
+        },
+        output_dir=out_dir,
+    )
 
     # 2. Build 8-layer KeuanganByteMQAEncoder (+ optional torch.compile on CUDA)
     cfg = KeuanganByteMQAConfig()
@@ -221,6 +237,12 @@ def main() -> None:
             pretrain_history.append(entry)
             _append_jsonl(log_jsonl, entry)
             save_latest_checkpoint(next_pre_ep=ep + 1, next_ft_ep=start_finetune_ep)
+            log_process_success(
+                step="pretrain_epoch_done",
+                summary=f"Pretrain Epoch {ep}/{args.pretrain_epochs} selesai (mlm_loss={mlm_loss:.4f})",
+                details=entry,
+                output_dir=out_dir,
+            )
             print(f"      Pretrain Epoch {ep}/{args.pretrain_epochs} - mlm_loss={mlm_loss:.4f}", flush=True)
     else:
         print("[3/5] Pretraining already completed in resumed checkpoint.", flush=True)
@@ -256,8 +278,24 @@ def main() -> None:
                     {"config": cfg.__dict__, "state_dict": _unwrap_model(model).state_dict()},
                     best_ckpt_path,
                 )
+                log_process_success(
+                    step="best_checkpoint_saved",
+                    summary=f"Best checkpoint diperbarui pada Fine-Tune Epoch {ep} (score={best_score:.4f})",
+                    details={"epoch": ep, "best_score": round(best_score, 4)},
+                    output_dir=out_dir,
+                )
 
             save_latest_checkpoint(next_pre_ep=args.pretrain_epochs + 1, next_ft_ep=ep + 1)
+            log_process_success(
+                step="finetune_epoch_done",
+                summary=(
+                    f"Fine-Tune Epoch {ep}/{args.finetune_epochs} selesai "
+                    f"(loss={metrics['loss_total']:.4f}, val_f1={entry['val_entity_f1']:.4f}, "
+                    f"val_tot_em={entry['val_total_em']:.4f}, ood_f1={entry['ood_entity_f1']:.4f})"
+                ),
+                details=entry,
+                output_dir=out_dir,
+            )
             print(
                 f"      Finetune Epoch {ep}/{args.finetune_epochs} - "
                 f"loss={metrics['loss_total']:.4f} | val_f1={entry['val_entity_f1']:.4f} "
@@ -278,13 +316,39 @@ def main() -> None:
         _atomic_torch_save({"config": cfg.__dict__, "state_dict": final_model.state_dict()}, best_ckpt_path)
 
     eval_report = evaluate_records(final_model, list(val_recs) + list(ood_recs), device=device)
+    ov = eval_report.get("OVERALL", {})
+    ood_r = eval_report.get("OOD_UNSEEN", {})
+    log_process_success(
+        step="final_eval_done",
+        summary=(
+            f"Evaluasi penuh selesai: overall_f1={ov.get('entity_f1', 0.0):.4f}, "
+            f"total_em={ov.get('total_exact_match', 0.0):.4f}, ood_f1={ood_r.get('entity_f1', 0.0):.4f}"
+        ),
+        details=eval_report,
+        output_dir=out_dir,
+    )
+
     onnx_report = export_and_quantize_onnx(final_model, output_dir=out_dir, max_int8_mb=14.0)
+    log_process_success(
+        step="onnx_int8_exported",
+        summary=(
+            f"Model ONNX INT8 diekspor ({onnx_report['int8_size_mb']} MB, "
+            f"latency_512B={onnx_report['cpu_latency_ms'].get('L_512_ms')} ms)"
+        ),
+        details=onnx_report,
+        output_dir=out_dir,
+    )
 
     if args.deploy_android_asset:
         android_assets = REPO_ROOT / "android-app" / "app" / "src" / "main" / "assets"
         android_assets.mkdir(parents=True, exist_ok=True)
         shutil.copy2(onnx_report["int8_path"], android_assets / "keuangan_byte_mqa_int8.onnx")
         shutil.copy2(onnx_report["metadata_path"], android_assets / "label_metadata.json")
+        log_process_success(
+            step="android_asset_deployed",
+            summary=f"Model INT8 ({onnx_report['int8_size_mb']} MB) & metadata disalin ke {android_assets}",
+            output_dir=out_dir,
+        )
         print(f"      Deployed INT8 model & metadata to {android_assets}", flush=True)
 
     full_report = {

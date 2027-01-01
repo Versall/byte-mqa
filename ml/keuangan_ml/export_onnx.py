@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import inspect
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Dict
 
@@ -126,22 +127,24 @@ def export_and_quantize_onnx(
     with torch.no_grad():
         torch_outputs = [t.numpy() for t in model_cpu(dummy_byte_ids, dummy_coords, dummy_mask)]
 
-    _export_fp32_onnx(
-        model_cpu=model_cpu,
-        dummy_byte_ids=dummy_byte_ids,
-        dummy_coords=dummy_coords,
-        dummy_mask=dummy_mask,
-        fp32_path=fp32_path,
-        opset_version=opset_version,
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _export_fp32_onnx(
+            model_cpu=model_cpu,
+            dummy_byte_ids=dummy_byte_ids,
+            dummy_coords=dummy_coords,
+            dummy_mask=dummy_mask,
+            fp32_path=fp32_path,
+            opset_version=opset_version,
+        )
 
-    # Quantize MatMul weights to 1-byte QInt8 (keeping tiny depthwise convs FP32 -> zero ConvInteger errors!)
-    quantize_dynamic(
-        model_input=str(fp32_path),
-        model_output=str(int8_path),
-        op_types_to_quantize=["MatMul"],
-        weight_type=QuantType.QInt8,
-    )
+        # Quantize MatMul weights to 1-byte QInt8 (keeping tiny depthwise convs FP32 -> zero ConvInteger errors!)
+        quantize_dynamic(
+            model_input=str(fp32_path),
+            model_output=str(int8_path),
+            op_types_to_quantize=["MatMul"],
+            weight_type=QuantType.QInt8,
+        )
 
     fp32_mb = fp32_path.stat().st_size / (1024 * 1024)
     int8_mb = int8_path.stat().st_size / (1024 * 1024)

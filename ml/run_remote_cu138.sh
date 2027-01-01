@@ -63,6 +63,7 @@ echo "=== [2/4] Verifying GPU & running automated tests inside isolated ml/.venv
 "$LOCAL_PYTHON" -c "import torch; print('PyTorch:', torch.__version__, '| CUDA:', torch.version.cuda, '| GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU', '| bf16:', torch.cuda.is_bf16_supported() if torch.cuda.is_available() else False)"
 "$LOCAL_PYTHON" -m pytest tests -v --basetemp="$PYTEST_TMP"
 rm -rf "$PYTEST_TMP"
+"$LOCAL_PYTHON" -m keuangan_ml.process_logger --step pytest_passed --summary "Seluruh unit test pytest di Remote PC lulus" --output-dir artifacts
 
 echo "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations (cache: $HF_CACHE) ==="
 "$LOCAL_PYTHON" download_cord.py --output-dir data_cache/cord

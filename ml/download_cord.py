@@ -55,6 +55,13 @@ def download_cord_json(output_dir: str | Path = "data_cache/cord") -> int:
 
     loaded = load_cord_directory(out_dir)
     print(f"[CORD] Extracted {written} JSON files -> verified {len(loaded)} mapped Byte-Level receipts in '{out_dir}'.")
+    from keuangan_ml.process_logger import log_process_success
+
+    log_process_success(
+        step="cord_downloaded",
+        summary=f"Berhasil mengunduh & memverifikasi {len(loaded)} struk asli CORD-v2 ({written} file JSON) ke '{out_dir}'",
+        details={"written_json": written, "mapped_receipts": len(loaded), "output_dir": str(out_dir)},
+    )
     return len(loaded)
 
 

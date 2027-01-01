@@ -69,6 +69,7 @@ Invoke-Checked -StepName "pytest" -Cmd {
     & $LocalPython -m pytest tests -v --basetemp="$PytestTmp"
 }
 Remove-Item -Path $PytestTmp -Recurse -Force -ErrorAction SilentlyContinue
+& $LocalPython -m keuangan_ml.process_logger --step pytest_passed --summary "Seluruh unit test pytest di Remote PC lulus" --output-dir artifacts
 
 Write-Host "=== [3/4] Downloading Indonesian CORD-v2 OCR JSON annotations (cache: $HfCache) ==="
 Invoke-Checked -StepName "download_cord" -Cmd {
@@ -77,6 +78,10 @@ Invoke-Checked -StepName "download_cord" -Cmd {
 
 Write-Host "=== [4/4] Launching full Byte-MQA training (with --resume & Android asset deploy) ==="
 New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
+# PowerShell 5.1 converts ANY stderr warning piped via 2>&1 into a terminating error if ErrorActionPreference=Stop.
+# Temporarily switch to Continue and check $LASTEXITCODE explicitly instead.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 & $LocalPython -u train_remote_gpu.py `
   --samples 65000 `
   --val-samples 1500 `
@@ -88,6 +93,8 @@ New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
   --resume `
   --deploy-android-asset `
   --output-dir artifacts 2>&1 | Tee-Object -FilePath "artifacts\remote_train.log" -Append
-if ($LASTEXITCODE -ne 0) {
-    throw "Step gagal (train_remote_gpu) dengan exit code $LASTEXITCODE."
+$trainExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($trainExit -ne 0) {
+    throw "Step gagal (train_remote_gpu) dengan exit code $trainExit."
 }

@@ -91,6 +91,17 @@ def test_remote_train_quick_smoke_and_resume_checkpoint(tmp_path: Path) -> None:
     assert any(row["stage"] == "pretrain" for row in lines)
     assert any(row["stage"] == "finetune" for row in lines)
 
+    # Verify automated append-only success logging (process_history.jsonl & PROCESS_LOG.md)
+    proc_jsonl = out_dir / "process_history.jsonl"
+    proc_md = out_dir / "PROCESS_LOG.md"
+    assert proc_jsonl.exists()
+    assert proc_md.exists()
+    proc_events = [json.loads(line) for line in proc_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    recorded_steps = {ev["step"] for ev in proc_events}
+    assert {"dataset_prepared", "pretrain_epoch_done", "finetune_epoch_done", "final_eval_done", "onnx_int8_exported"} <= recorded_steps
+    assert all(ev["status"] == "SUCCESS" for ev in proc_events)
+    assert "BERHASIL" in proc_md.read_text(encoding="utf-8")
+
     # Run 2: Resume from saved checkpoint (should detect completed pretrain & finetune cleanly)
     res2 = subprocess.run(
         [sys.executable, str(script), "--quick-smoke", "--resume", "--output-dir", str(out_dir)],
